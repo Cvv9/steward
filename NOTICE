@@ -1,0 +1,11 @@
+Steward is licensed under the MIT License in LICENSE.
+
+Steward deploys separate, independently licensed upstream Hermes projects:
+- Hermes Agent: https://github.com/NousResearch/hermes-agent
+- Hermes Workspace: https://github.com/outsourc-e/hermes-workspace
+
+Upstream source, images, dependencies, trademarks, and licenses remain the
+property of their respective authors. Steward's overlays and configuration do
+not relicense those projects. Consult the pinned image source and upstream
+license files before redistributing images. See docs/HERMES_UPSTREAM.md for the
+pins, overlay boundary and compatibility checks.

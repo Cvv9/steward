@@ -1,0 +1,36 @@
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+node_modules/
+.worktrees/
+provider-gateway/node_modules/
+provider-gateway/package-lock.json
+.azure/*.json
+!.azure/deployment-plan.md
+
+
+# Local configuration, caches, and persisted application state
+config/project-registry.json
+.env.setup.tmp
+config/project-registry.setup.tmp
+data/
+volumes/
+**/data/
+**/node_modules/
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Credential homes (never repository assets)
+.secrets/
+.aws/
+.gcp/
+.config/gcloud/
+.claude/
+.codex/
+.gemini/
+**/.env
+**/.env.*
+!**/.env.example

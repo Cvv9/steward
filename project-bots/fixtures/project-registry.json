@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "projects": {
+    "acme-suite": { "repos": ["acme/example-suite"] }
+  }
+}

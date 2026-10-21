@@ -1,0 +1,8 @@
+{
+	admin off
+}
+
+workspace.example.com {
+	reverse_proxy hermes-workspace:3000
+}
+

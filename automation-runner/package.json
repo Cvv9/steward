@@ -1,0 +1,16 @@
+{
+  "name": "steward-automation-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@octokit/rest": "^21.1.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

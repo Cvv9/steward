@@ -1,0 +1,785 @@
+name: steward
+
+x-hermes-upstream:
+  # Updated only through scripts/hermes-upstream.mjs. The tag documents the
+  # tracked channel; the digest makes every deployment immutable.
+  agent-image: &hermes-agent-image docker.io/nousresearch/hermes-agent:latest@sha256:b1ff4b7842d02d422709aa90e02b5ee8209c9d767361edde32165cb188c0cb61
+  workspace-image: &hermes-workspace-image ghcr.io/outsourc-e/hermes-workspace:latest@sha256:1ec05339750da7caaf1cd0183c8c3b188856918b377407b4ac1dafca67e42d88
+
+services:
+  hermes-agent:
+    build:
+      context: ./hermes-agent
+      args:
+        HERMES_AGENT_BASE_IMAGE: *hermes-agent-image
+        HERMES_AGENT_BASE_REVISION: "5322b4e6374c1e30578d795c7d836a35de38d6da"
+        HERMES_AGENT_BASE_ARCHIVE_DIGEST: "sha256:dfc5a4e35c9bd4c86f85d8e0bde29c59b0ce309f8fa5349b02796de18d39abce"
+        HERMES_AGENT_SOURCE_REVISION: "8a92051f20e6b371c4ff1a46a5bcec7138cc4e8c"
+        HERMES_AGENT_SOURCE_ARCHIVE_DIGEST: "sha256:09909a44354018d3c24dc781b50cbc684bc56b31548520f9e2cb0c7ef19cc900"
+    image: steward-hermes-agent:latest
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -lc
+      - |
+        git config --file /opt/data/home/.gitconfig --get-all safe.directory 2>/dev/null | grep -Fqx '/workspace/projects/task-worktrees/*' \
+          || git config --file /opt/data/home/.gitconfig --add safe.directory '/workspace/projects/task-worktrees/*'
+        /opt/hermes/.venv/bin/python /opt/hermes-preserve-config.py || exit $$?
+        /opt/hermes/.venv/bin/python - <<'PYTHON' || exit $$?
+        import os
+        from hermes_cli.config import load_config, save_config
+        cfg = load_config()
+        cfg.setdefault("providers", {})["provider-gateway"] = {
+            "name": "Steward gateway",
+            "base_url": "http://provider-gateway:8787/v1",
+            "key_env": "PROVIDER_GATEWAY_API_KEY",
+            "api_mode": "chat_completions",
+            "models": [os.environ["STEWARD_MODEL"]],
+            "default_model": os.environ["STEWARD_MODEL"],
+            "discover_models": True,
+            "request_timeout_seconds": 660,
+        }
+        cfg["model"] = {
+            "provider": "provider-gateway",
+            "default": os.environ["STEWARD_MODEL"],
+            "base_url": "http://provider-gateway:8787/v1",
+            "api_mode": "chat_completions",
+            "auth_mode": "api_key",
+        }
+        cfg.pop("fallback_model", None)
+        save_config(cfg)
+        print("Configured Hermes to use Steward provider-gateway")
+        PYTHON
+        exec /opt/hermes/.venv/bin/hermes gateway run
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      # The retention-preserving init hook owns migrations before supervised
+      # services start; do not let upstream's earlier hook shorten the policy.
+      HERMES_SKIP_CONFIG_MIGRATION: "1"
+      S6_BEHAVIOUR_IF_STAGE2_FAILS: "2"
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${API_SERVER_KEY}
+      # Secure-by-default: an operator opts INTO open gateway access and the
+      # unauthenticated dashboard mode via .env rather than getting them silently.
+      GATEWAY_ALLOW_ALL_USERS: ${GATEWAY_ALLOW_ALL_USERS:-false}
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_HOST: 0.0.0.0
+      HERMES_DASHBOARD_PORT: "9119"
+      HERMES_DASHBOARD_INSECURE: ${HERMES_DASHBOARD_INSECURE:-false}
+      HERMES_DASHBOARD_SESSION_TOKEN: ${API_SERVER_KEY}
+      # Dashboard v0.17+ refuses to bind to 0.0.0.0 without an auth provider and
+      # gates most endpoints behind a login session. Register basic-auth so it
+      # binds; workspace-ui logs in with these to obtain the session cookie.
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_DASHBOARD_USERNAME:-admin}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_DASHBOARD_PASSWORD:-${HERMES_PASSWORD}}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      # Auth for the provider-gateway custom provider (claude-cli-chat).
+      PROVIDER_GATEWAY_API_KEY: ${PROVIDER_GATEWAY_API_KEY:?PROVIDER_GATEWAY_API_KEY is required}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      # The agent workers read AZURE_FOUNDRY_API_KEY from the container env (the
+      # entrypoint's derived `export` does NOT reach them). Fall back to the
+      # Azure OpenAI key so Azure Foundry auth works without a separate secret.
+      AZURE_FOUNDRY_API_KEY: ${AZURE_FOUNDRY_API_KEY:-${AZURE_OPENAI_API_KEY:-}}
+      AZURE_FOUNDRY_BASE_URL: ${AZURE_FOUNDRY_BASE_URL:-}
+      AZURE_FOUNDRY_API_MODE: ${AZURE_FOUNDRY_API_MODE:-codex_responses}
+      DEFAULT_AZURE_FOUNDRY_DEPLOYMENT: ${DEFAULT_AZURE_FOUNDRY_DEPLOYMENT:-}
+      DEFAULT_AZURE_OPENAI_DEPLOYMENT: ${DEFAULT_AZURE_OPENAI_DEPLOYMENT:-}
+      DEFAULT_OPENROUTER_MODEL: ${DEFAULT_OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    volumes:
+      - hermes_agent_data:/opt/data
+      - project_bots_data:/workspace/projects
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8642/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - hermes
+
+  hermes-workspace:
+    build:
+      context: ./hermes-workspace
+      args:
+        HERMES_WORKSPACE_BASE_IMAGE: *hermes-workspace-image
+    image: steward-hermes-workspace:latest
+    restart: unless-stopped
+    user: root
+    command:
+      - sh
+      - -lc
+      - |
+        # The upstream entrypoint prepares mounted homes and drops from root to
+        # workspace before invoking this command. Do not chown/su a second time.
+        mkdir -p /home/workspace/.hermes /home/workspace/.claude /home/workspace/.codex /home/workspace/.gemini
+        codex features disable apps >/dev/null 2>&1 || true
+        exec node --max-old-space-size=2048 server-entry.js
+    depends_on:
+      hermes-agent:
+        condition: service_healthy
+    environment:
+      HERMES_HOME: /home/workspace/.hermes
+      HERMES_WORKSPACE_DIR: /workspace
+      HERMES_API_URL: http://hermes-agent:8642
+      HERMES_DASHBOARD_URL: http://hermes-agent:9119
+      HERMES_API_TOKEN: ${API_SERVER_KEY}
+      CLAUDE_API_TOKEN: ${API_SERVER_KEY}
+      CLAUDE_DASHBOARD_TOKEN: ${API_SERVER_KEY}
+      HERMES_PASSWORD: ${HERMES_PASSWORD}
+      HERMES_ALLOW_INSECURE_REMOTE: ${HERMES_ALLOW_INSECURE_REMOTE:-}
+      # Loopback HTTP by default; use secure cookies behind trusted HTTPS ingress.
+      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      CODEX_HOME: /home/workspace/.codex
+      CODEX_ACCESS_TOKEN: ${CODEX_ACCESS_TOKEN:-}
+      PROJECT_INTELLIGENCE_URL: http://project-intelligence:8793
+      PROJECT_INTELLIGENCE_READ_TOKEN: ${PROJECT_INTELLIGENCE_READ_TOKEN:?required}
+    volumes:
+      - hermes_workspace_home:/home/workspace/.hermes
+      - hermes_workspace_claude:/home/workspace/.claude
+      - hermes_workspace_codex:/home/workspace/.codex
+      - hermes_workspace_gemini:/home/workspace/.gemini
+      - hermes_workspace_files:/workspace
+      - project_bots_data:/workspace/projects
+    ports:
+      - "127.0.0.1:${STEWARD_HERMES_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - hermes
+
+  project-intelligence:
+    build:
+      context: ./project-intelligence
+    image: steward-project-intelligence:latest
+    restart: unless-stopped
+    environment:
+      PORT: "8793"
+      PROJECT_INTELLIGENCE_DATA_DIR: /data
+      PROJECT_REGISTRY_PATH: /workspace/config/project-registry.json
+      STEWARD_WORKTREE_ROOT: /workspace/projects/task-worktrees
+      PROJECT_INTELLIGENCE_READ_TOKEN: ${PROJECT_INTELLIGENCE_READ_TOKEN:?required}
+      PROJECT_INTELLIGENCE_ADMIN_TOKEN: ${PROJECT_INTELLIGENCE_ADMIN_TOKEN:?required}
+      PROJECT_INTELLIGENCE_INGEST_TOKEN: ${PROJECT_INTELLIGENCE_INGEST_TOKEN:-}
+      PROJECT_INTELLIGENCE_INGEST_SOURCES: ${PROJECT_INTELLIGENCE_INGEST_SOURCES:-}
+      PROJECT_INTELLIGENCE_TOKENS_JSON: ${PROJECT_INTELLIGENCE_TOKENS_JSON:-[]}
+      PROJECT_INTELLIGENCE_CLOUD_PROVIDER: ${PROJECT_INTELLIGENCE_CLOUD_PROVIDER:-none}
+      PROJECT_INTELLIGENCE_REQUIRED_SOURCES: ${PROJECT_INTELLIGENCE_REQUIRED_SOURCES:-}
+      PROJECT_INTELLIGENCE_WEBHOOK_SECRET: ${PROJECT_INTELLIGENCE_WEBHOOK_SECRET:?required}
+      BOOKSTACK_URL: ${BOOKSTACK_URL:-}
+      BOOKSTACK_TOKEN_ID: ${BOOKSTACK_TOKEN_ID:-}
+      BOOKSTACK_TOKEN_SECRET: ${BOOKSTACK_TOKEN_SECRET:-}
+      BOOKSTACK_SYNC_INTERVAL_MS: ${BOOKSTACK_SYNC_INTERVAL_MS:-10800000}
+      GITHUB_OPERATIONS_SYNC_INTERVAL_MS: ${GITHUB_OPERATIONS_SYNC_INTERVAL_MS:-3600000}
+      PROJECT_INTELLIGENCE_CONNECTORS_ENABLED: ${PROJECT_INTELLIGENCE_CONNECTORS_ENABLED:-true}
+      PROJECT_INTELLIGENCE_CONNECTORS_ON_STARTUP: ${PROJECT_INTELLIGENCE_CONNECTORS_ON_STARTUP:-true}
+      PROJECT_INTELLIGENCE_DEPLOYMENT_CATALOG_PATH: /app/deployment-catalog.seed.json
+      DEPLOYMENT_CATALOG_SYNC_INTERVAL_MS: ${DEPLOYMENT_CATALOG_SYNC_INTERVAL_MS:-21600000}
+      INCIDENT_HUB_API_URL: ${INCIDENT_HUB_API_URL:-}
+      INCIDENT_HUB_API_TOKEN: ${INCIDENT_HUB_API_TOKEN:-}
+      INCIDENT_HUB_SYNC_INTERVAL_MS: ${INCIDENT_HUB_SYNC_INTERVAL_MS:-60000}
+      PROJECT_INTELLIGENCE_RECONCILE_INTERVAL_MS: ${PROJECT_INTELLIGENCE_RECONCILE_INTERVAL_MS:-900000}
+      PROJECT_INTELLIGENCE_RECONCILE_ON_STARTUP: ${PROJECT_INTELLIGENCE_RECONCILE_ON_STARTUP:-true}
+      PROJECT_INTELLIGENCE_RETAIN_GENERATIONS: ${PROJECT_INTELLIGENCE_RETAIN_GENERATIONS:-10}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PROJECT_INTELLIGENCE_COMMIT_STATUSES: ${PROJECT_INTELLIGENCE_COMMIT_STATUSES:-false}
+    volumes:
+      - ./config:/workspace/config:ro
+      - project_intelligence_data:/data
+      - project_bots_data:/workspace/projects:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8793/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    mem_limit: 1G
+    cpus: 0.75
+    pids_limit: 192
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - hermes
+
+  ledger:
+    build:
+      context: ./ledger
+    image: steward-ledger:latest
+    restart: unless-stopped
+    group_add:
+      - "10000"
+    environment:
+      PORT: "8794"
+      LEDGER_DATA_DIR: /data
+      LEDGER_TASKS_FILE: /tasks-data/tasks.json
+      LEDGER_FINDINGS_ARCHIVE: /automation-data/findings-archive
+      LEDGER_CLAIMS_FILE: /automation-data/work-loop-state.json
+      LEDGER_FORGE_MAPPINGS_FILE: /automation-data/project-state.json
+      LEDGER_ACTIONS_FILE: /tasks-data/work-actions.json
+      LEDGER_REGISTRY_PATH: /workspace/config/project-registry.json
+      LEDGER_CRAWL_INTERVAL_MS: ${LEDGER_CRAWL_INTERVAL_MS:-900000}
+      LEDGER_ISSUE_LOOKBACK_DAYS: ${LEDGER_ISSUE_LOOKBACK_DAYS:-120}
+      WORK_LOOP_MODE: ${WORK_LOOP_MODE:-off}
+      POLICY_LANE_MODE: ${POLICY_LANE_MODE:-observe}
+      FORGE_PROJECTION_MODE: ${FORGE_PROJECTION_MODE:-observe}
+      LEDGER_READ_TOKEN: ${LEDGER_READ_TOKEN:?required}
+      LEDGER_ADMIN_TOKEN: ${LEDGER_ADMIN_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    volumes:
+      - ledger_data:/data
+      - steward_control_data:/tasks-data:ro
+      - project_bots_data:/automation-data:ro
+      - ./config:/workspace/config:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8794/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    mem_limit: 256M
+    cpus: 0.35
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - hermes
+
+  provider-gateway:
+    build:
+      context: ./provider-gateway
+    image: steward-provider-gateway:latest
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      STEWARD_PROVIDER: ${STEWARD_PROVIDER:-}
+      OPENAI_COMPATIBLE_BASE_URL: ${OPENAI_COMPATIBLE_BASE_URL:-}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODELS: ${OPENAI_COMPATIBLE_MODELS:-}
+      PORT: "8787"
+      HOME: /home/provider
+      HERMES_API_URL: http://hermes-agent:8642
+      READINESS_PROVIDER: ${READINESS_PROVIDER:-${STEWARD_PROVIDER:-}}
+      READINESS_TIMEOUT_MS: ${READINESS_TIMEOUT_MS:-3000}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      DEFAULT_OPENROUTER_MODEL: ${DEFAULT_OPENROUTER_MODEL:-anthropic/claude-sonnet-4}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2025-04-01-preview}
+      DEFAULT_AZURE_OPENAI_DEPLOYMENT: ${DEFAULT_AZURE_OPENAI_DEPLOYMENT:-}
+      AZURE_OPENAI_DEPLOYMENTS: ${AZURE_OPENAI_DEPLOYMENTS:-}
+      PROVIDER_GATEWAY_API_KEY: ${PROVIDER_GATEWAY_API_KEY:?PROVIDER_GATEWAY_API_KEY is required}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      CLAUDE_CLI_MAX_TURNS: ${CLAUDE_CLI_MAX_TURNS:-3}
+      CLAUDE_CLI_MAX_BUDGET_USD: ${CLAUDE_CLI_MAX_BUDGET_USD:-0.50}
+      CLAUDE_CLI_PERMISSION_MODE: ${CLAUDE_CLI_PERMISSION_MODE:-plan}
+      # Interactive route (claude-cli-chat) — subscription-billed agent chat.
+      CLAUDE_CLI_CHAT_MAX_TURNS: ${CLAUDE_CLI_CHAT_MAX_TURNS:-15}
+      CLAUDE_CLI_CHAT_MAX_BUDGET_USD: ${CLAUDE_CLI_CHAT_MAX_BUDGET_USD:-2}
+      CLAUDE_CLI_MAX_CONCURRENCY: ${CLAUDE_CLI_MAX_CONCURRENCY:-3}
+      # ChatGPT-account model ids the codex-cli/<id> variants may use — depends
+      # on the installed codex CLI version; adjust after probing.
+      CODEX_MODELS: ${CODEX_MODELS:-gpt-5.6-sol,gpt-5.6-terra,gpt-5.6-luna}
+      CODEX_ACCESS_TOKEN: ${CODEX_ACCESS_TOKEN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+    volumes:
+      - provider_home:/home/provider
+      - provider_repos:/workspace/repos
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8787/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - hermes
+
+  project-bots:
+    build:
+      context: ./project-bots
+    image: steward-project-bots:latest
+    restart: unless-stopped
+    depends_on:
+      provider-gateway:
+        condition: service_healthy
+      workspace-ui:
+        condition: service_healthy
+      ledger:
+        condition: service_healthy
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      HERMES_PASSWORD: ${HERMES_PASSWORD:?required}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      DISCORD_CATEGORY_NAME: ${DISCORD_CATEGORY_NAME:-HERMES}
+      DISCORD_ENABLE_MESSAGE_CONTENT: ${DISCORD_ENABLE_MESSAGE_CONTENT:-false}
+      PROJECT_REGISTRY_PATH: /workspace/projects/projects.json
+      REGISTRY_RECONCILER_PATH: /workspace/config/project-registry.json
+      PROJECT_STATE_PATH: /workspace/projects/project-state.json
+      PROJECT_ROOT: /workspace/projects/repos
+      PROJECT_AUTO_SYNC_REPOS: ${PROJECT_AUTO_SYNC_REPOS:-true}
+      PROJECT_REPO_SYNC_INTERVAL_MS: ${PROJECT_REPO_SYNC_INTERVAL_MS:-21600000}
+      PROJECT_ISSUE_SYNC_ENABLED: ${PROJECT_ISSUE_SYNC_ENABLED:-true}
+      PROJECT_ISSUE_SYNC_INTERVAL_MS: ${PROJECT_ISSUE_SYNC_INTERVAL_MS:-900000}
+      PROJECT_REGISTRY_RECONCILE_INTERVAL_MS: ${PROJECT_REGISTRY_RECONCILE_INTERVAL_MS:-900000}
+      PROJECT_ISSUE_SYNC_LIMIT_PER_REPO: ${PROJECT_ISSUE_SYNC_LIMIT_PER_REPO:-25}
+      REGISTRY_RECONCILER_MODE: ${REGISTRY_RECONCILER_MODE:-observe}
+      # Projection starts read-only; promote to dispatch only after shadow
+      # samples show expected lanes and zero unexplained drift.
+      FORGE_PROJECTION_MODE: ${FORGE_PROJECTION_MODE:-observe}
+      LEDGER_URL: http://ledger:8794
+      LEDGER_READ_TOKEN: ${LEDGER_READ_TOKEN:?required}
+      WORK_PROJECTION_TIMEOUT_MS: ${WORK_PROJECTION_TIMEOUT_MS:-5000}
+      TICKET_LOOP_DIGEST_PATH: ${TICKET_LOOP_DIGEST_PATH:-/workspace/projects/gatekeeper-digest.jsonl}
+      PROJECT_MODEL_TIMEOUT_MS: ${PROJECT_MODEL_TIMEOUT_MS:-600000}
+      # workspace-ui owns the authenticated compatibility adapter that maps the
+      # retired /api/claude-tasks surface to Hermes' current Kanban plugin API.
+      WORKSPACE_BASE_URL: http://workspace-ui:8791
+      PROVIDER_BASE_URL: http://provider-gateway:8787/v1
+      PROVIDER_GATEWAY_API_KEY: ${PROVIDER_GATEWAY_API_KEY:?PROVIDER_GATEWAY_API_KEY is required}
+      PROJECT_BOT_PLANNER_MODEL: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL:?required}}
+      PROJECT_BOT_EXECUTOR_MODEL: ${STEWARD_MODEL:?required}
+      PROJECT_BOT_UTILITY_MODEL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL:?required}}
+      PROJECT_BOTS_JSON: ${PROJECT_BOTS_JSON:-[]}
+    volumes:
+      - project_bots_data:/workspace/projects
+      - ./config:/workspace/config:ro
+    networks:
+      - hermes
+
+  automation-runner:
+    build:
+      context: ./automation-runner
+    image: steward-automation-runner:latest
+    restart: unless-stopped
+    depends_on:
+      - provider-gateway
+      - hermes-agent
+      - project-manager
+      - steward-control
+      - project-intelligence
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      PROJECT_REGISTRY_PATH: /workspace/projects/projects.json
+      PROJECT_STATE_PATH: /workspace/projects/project-state.json
+      PROJECT_ROOT: /workspace/projects/repos
+      AUTOMATION_JOBS_PATH: /workspace/projects/automation-jobs.json
+      AUTOMATION_RUNS_PATH: /workspace/projects/automation-runs
+      AUTOMATION_KNOWLEDGE_PATH: /workspace/projects/knowledge
+      AUTOMATION_TIMEZONE: ${AUTOMATION_TIMEZONE:-UTC}
+      AUTOMATION_MODEL: ${STEWARD_MODEL:?required}
+      AUTOMATION_ACTION_MODE: ${AUTOMATION_ACTION_MODE:-observe}
+      AUTOMATION_RUN_ON_STARTUP: ${AUTOMATION_RUN_ON_STARTUP:-false}
+      AUTOMATION_BUZZ_DELIVERY: ${AUTOMATION_BUZZ_DELIVERY:-off}
+      AUTOMATION_BUZZ_WEBHOOK_URL: ${AUTOMATION_BUZZ_WEBHOOK_URL:-}
+      AUTOMATION_DISCORD_CHANNEL_ID: ${AUTOMATION_DISCORD_CHANNEL_ID:-}
+      AUTOMATION_INCIDENT_REPO: ${AUTOMATION_INCIDENT_REPO:-}
+      AUTOMATION_HEALTH_ENDPOINTS_JSON: ${AUTOMATION_HEALTH_ENDPOINTS_JSON:-}
+      AUTOMATION_DOCKER_REPAIR_ENABLED: ${AUTOMATION_DOCKER_REPAIR_ENABLED:-false}
+      AUTOMATION_MODEL_TIMEOUT_MS: ${AUTOMATION_MODEL_TIMEOUT_MS:-600000}
+      # Operations posts only on a state change; an unresolved state is
+      # reminded at most once every 12 hours.
+      AUTOMATION_OPERATIONS_REPEAT_MS: ${AUTOMATION_OPERATIONS_REPEAT_MS:-43200000}
+      AUTOMATION_OPERATIONS_STATE_PATH: /workspace/projects/knowledge/operations-notification-state.json
+      STEWARD_CONTROL_URL: http://steward-control:8792
+      STEWARD_CONTROL_API_TOKEN: ${STEWARD_CONTROL_API_TOKEN:-}
+      STEWARD_ACTIONABLE_ROUTING_ENABLED: ${STEWARD_ACTIONABLE_ROUTING_ENABLED:-true}
+      AUDIT_INTAKE_MODE: ${AUDIT_INTAKE_MODE:-observe}
+      AUDIT_INTAKE_INBOX: ${AUDIT_INTAKE_INBOX:-/workspace/projects/findings-inbox}
+      AUDIT_INTAKE_ARCHIVE: ${AUDIT_INTAKE_ARCHIVE:-/workspace/projects/findings-archive}
+      AUDIT_INTAKE_STATE: ${AUDIT_INTAKE_STATE:-/workspace/projects/audit-intake-state.json}
+      GATEKEEPER_MODE: ${GATEKEEPER_MODE:-observe}
+      RISK_CLASSIFIER_MODE: ${RISK_CLASSIFIER_MODE:-observe}
+      GATEKEEPER_STALE_DAYS: ${GATEKEEPER_STALE_DAYS:-7}
+      GATEKEEPER_REGISTRY_PATH: ${GATEKEEPER_REGISTRY_PATH:-/workspace/config/project-registry.json}
+      GATEKEEPER_DIGEST_PATH: ${GATEKEEPER_DIGEST_PATH:-/workspace/projects/gatekeeper-digest.jsonl}
+      JEV_TRIAGE_MODE: ${JEV_TRIAGE_MODE:-off}
+      JEV_TRIAGE_MAX_ISSUES: ${JEV_TRIAGE_MAX_ISSUES:-30}
+      JEV_TRIAGE_DIGEST_PATH: ${JEV_TRIAGE_DIGEST_PATH:-/workspace/projects/jev-triage-digest.jsonl}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      INCIDENT_HUB_API_URL: ${INCIDENT_HUB_API_URL:-}
+      INCIDENT_HUB_API_TOKEN: ${INCIDENT_HUB_API_TOKEN:-}
+      LEDGER_URL: ${LEDGER_URL:-http://ledger:8794}
+      LEDGER_READ_TOKEN: ${LEDGER_READ_TOKEN:-}
+      WORK_LOOP_MODE: ${WORK_LOOP_MODE:-off}
+      WORK_LOOP_MAX_ATTEMPTS: ${WORK_LOOP_MAX_ATTEMPTS:-3}
+      WORK_LOOP_MAX_CONCURRENT: ${WORK_LOOP_MAX_CONCURRENT:-2}
+      WORK_LOOP_STATE_PATH: ${WORK_LOOP_STATE_PATH:-/workspace/projects/work-loop-state.json}
+      WORK_LOOP_QA_GITHUB_LOGINS: ${WORK_LOOP_QA_GITHUB_LOGINS:-}
+      WORK_LOOP_STALL_TIMEOUT_MS: ${WORK_LOOP_STALL_TIMEOUT_MS:-3600000}
+      AUTOMATION_COMPOSE_PROJECT: steward
+      # Auto-fix (CI/CD + observability). Fixes land as PRs on autofix/* branches
+      # or issues; nothing is merged. mode: off | issue | pr.
+      # Scheduled scans may create/dedupe issues. Code changes and PR creation
+      # are prepared by Steward and require explicit approval.
+      AUTOMATION_AUTOFIX_MODE: ${AUTOMATION_AUTOFIX_MODE:-off}
+      AUTOMATION_AUTOFIX_MODEL: ${STEWARD_MODEL:?required}
+      AUTOMATION_AUTOFIX_BUDGET_USD: ${AUTOMATION_AUTOFIX_BUDGET_USD:-1.0}
+      AUTOMATION_AUTOFIX_MAX_PER_RUN: ${AUTOMATION_AUTOFIX_MAX_PER_RUN:-3}
+      AUTOMATION_AUTOFIX_MAX_FILES: ${AUTOMATION_AUTOFIX_MAX_FILES:-15}
+      AUTOMATION_AUTOFIX_MAX_AGE_DAYS: ${AUTOMATION_AUTOFIX_MAX_AGE_DAYS:-7}
+      AUTOMATION_AUTOFIX_MIN_CONFIDENCE: ${AUTOMATION_AUTOFIX_MIN_CONFIDENCE:-0.55}
+      AUTOMATION_AUTOFIX_REPOS: ${AUTOMATION_AUTOFIX_REPOS:-}
+      AUTOMATION_OBSERVABILITY_JSON: ${AUTOMATION_OBSERVABILITY_JSON:-}
+      # Incident Hub incident dispatch. Submission only: tasks still require human
+      # Buzz approval. mode: off | observe | dispatch (unknown values = off).
+      AUTOMATION_INCIDENT_HUB_MODE: ${AUTOMATION_INCIDENT_HUB_MODE:-off}
+      AUTOMATION_INCIDENT_HUB_REPOS: ${AUTOMATION_INCIDENT_HUB_REPOS:-}
+      AUTOMATION_INCIDENT_HUB_MAX_PER_RUN: ${AUTOMATION_INCIDENT_HUB_MAX_PER_RUN:-2}
+      AUTOMATION_INCIDENT_HUB_MAX_IN_FLIGHT: ${AUTOMATION_INCIDENT_HUB_MAX_IN_FLIGHT:-2}
+      AUTOMATION_INCIDENT_HUB_STORM_THRESHOLD: ${AUTOMATION_INCIDENT_HUB_STORM_THRESHOLD:-3}
+      AUTOMATION_INCIDENT_HUB_STORM_MAX_REPOS: ${AUTOMATION_INCIDENT_HUB_STORM_MAX_REPOS:-3}
+      AUTOMATION_INCIDENT_HUB_MAX_ISSUES_PER_REPO: ${AUTOMATION_INCIDENT_HUB_MAX_ISSUES_PER_REPO:-30}
+      AUTOMATION_INCIDENT_HUB_MIN_FREE_DISK_PERCENT: ${AUTOMATION_INCIDENT_HUB_MIN_FREE_DISK_PERCENT:-15}
+      AUTOMATION_INCIDENT_HUB_DISK_PATH: ${AUTOMATION_INCIDENT_HUB_DISK_PATH:-/}
+      AUTOMATION_INCIDENT_HUB_STATE_PATH: /workspace/projects/knowledge/incident-hub-dispatch-state.json
+      # Documentation drift defaults to observe-only. dispatch submits at most
+      # one docs-only task per run; verified Buzz approval still gates push/PR.
+      PROJECT_INTELLIGENCE_URL: http://project-intelligence:8793
+      PROJECT_INTELLIGENCE_READ_TOKEN: ${PROJECT_INTELLIGENCE_READ_TOKEN:?required}
+      AUTOMATION_DOCUMENTATION_DRIFT_MODE: ${AUTOMATION_DOCUMENTATION_DRIFT_MODE:-observe}
+      AUTOMATION_DOCUMENTATION_DRIFT_MAX_PER_RUN: ${AUTOMATION_DOCUMENTATION_DRIFT_MAX_PER_RUN:-1}
+      AUTOMATION_DOCUMENTATION_DRIFT_MIN_CONFIDENCE: ${AUTOMATION_DOCUMENTATION_DRIFT_MIN_CONFIDENCE:-0.8}
+      AUTOMATION_DOCUMENTATION_DRIFT_STATE_PATH: /workspace/projects/knowledge/documentation-drift-state.json
+      # News digest (last30days engine) — feeds the project-manager dashboard.
+      AUTOMATION_NEWS_TOPICS: ${AUTOMATION_NEWS_TOPICS:-open source software, developer tools, AI engineering}
+      AUTOMATION_NEWS_PATH: /workspace/projects/news.json
+      AUTOMATION_NEWS_TOPICS_PATH: /workspace/projects/news-topics.json
+      AUTOMATION_NEWS_TIMEOUT_MS: ${AUTOMATION_NEWS_TIMEOUT_MS:-300000}
+      AUTOMATION_NEWS_MAX_ITEMS: ${AUTOMATION_NEWS_MAX_ITEMS:-12}
+      # Trend Radar turns the bounded news evidence into one concise Buzz
+      # briefing. Signed bot delivery targets #tech-radar only by default.
+      AUTOMATION_TREND_RADAR_BUZZ_ENABLED: ${AUTOMATION_TREND_RADAR_BUZZ_ENABLED:-false}
+      AUTOMATION_TRIAGE_BUZZ_ENABLED: ${AUTOMATION_TRIAGE_BUZZ_ENABLED:-false}
+      AUTOMATION_TREND_RADAR_BUZZ_WEBHOOK_URL: ${AUTOMATION_TREND_RADAR_BUZZ_WEBHOOK_URL:-}
+      AUTOMATION_TREND_RADAR_MODEL: ${STEWARD_MODEL:?required}
+      AUTOMATION_TREND_RADAR_MAX_CANDIDATES: ${AUTOMATION_TREND_RADAR_MAX_CANDIDATES:-24}
+      AUTOMATION_TREND_RADAR_MAX_OUTPUT_CHARS: ${AUTOMATION_TREND_RADAR_MAX_OUTPUT_CHARS:-5000}
+      AUTOMATION_TREND_RADAR_BUDGET_USD: ${AUTOMATION_TREND_RADAR_BUDGET_USD:-1.0}
+      AUTOMATION_TREND_RADAR_STATE_PATH: /workspace/projects/knowledge/trend-radar-delivery-state.json
+      SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
+      PROVIDER_BASE_URL: http://provider-gateway:8787/v1
+      PROVIDER_GATEWAY_API_KEY: ${PROVIDER_GATEWAY_API_KEY:?PROVIDER_GATEWAY_API_KEY is required}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+    volumes:
+      - project_bots_data:/workspace/projects
+      - ./config:/workspace/config:ro
+      # Optional repair mode only: uncomment this mount and set
+      # AUTOMATION_ACTION_MODE=repair plus AUTOMATION_DOCKER_REPAIR_ENABLED=true.
+      # The Docker socket is powerful; leave it disabled for observe/assist mode.
+      # - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - hermes
+
+  project-manager:
+    build:
+      context: ./project-manager
+    image: steward-project-manager:latest
+    restart: unless-stopped
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      PORT: "8790"
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      HERMES_PASSWORD: ${HERMES_PASSWORD:?required}
+      API_SERVER_KEY: ${API_SERVER_KEY:-}
+      HERMES_SESSION_STORE: /hermes-home/workspace-sessions.json
+      PROJECT_REGISTRY_PATH: /workspace/projects/projects.json
+      PROJECT_STATE_PATH: /workspace/projects/project-state.json
+      PROJECT_ROOT: /workspace/projects/repos
+      PROJECT_NEWS_PATH: /workspace/projects/news.json
+      PROJECT_NEWS_TOPICS_PATH: /workspace/projects/news-topics.json
+    volumes:
+      - project_bots_data:/workspace/projects
+      - hermes_workspace_home:/hermes-home:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8790/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - hermes
+
+  workspace-ui:
+    build:
+      context: ./workspace-ui
+    image: steward-workspace-ui:latest
+    restart: unless-stopped
+    depends_on:
+      hermes-workspace:
+        condition: service_healthy
+      project-manager:
+        condition: service_healthy
+      provider-gateway:
+        condition: service_healthy
+      project-intelligence:
+        condition: service_healthy
+      ledger:
+        condition: service_healthy
+      steward-control:
+        condition: service_healthy
+    environment:
+      STEWARD_MODEL: ${STEWARD_MODEL:?Set STEWARD_MODEL using scripts/setup.sh}
+      STEWARD_MODEL_SMALL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL}}
+      STEWARD_MODEL_LARGE: ${STEWARD_MODEL_LARGE:-${STEWARD_MODEL}}
+      PORT: "8791"
+      HERMES_BFF_URL: http://hermes-workspace:3000
+      PROJECT_MANAGER_URL: http://project-manager:8790
+      # Read-only operational health summary. The bearer remains in this
+      # server-side container and is never returned to the browser.
+      INCIDENT_HUB_API_URL: ${INCIDENT_HUB_API_URL:-}
+      INCIDENT_HUB_API_TOKEN: ${INCIDENT_HUB_API_TOKEN:-}
+      INCIDENT_HUB_DASHBOARD_URL: ${INCIDENT_HUB_DASHBOARD_URL:-}
+      HERMES_DASHBOARD_URL: http://hermes-agent:9119
+      HERMES_DASHBOARD_TOKEN: ${API_SERVER_KEY}
+      # Creds the /dash proxy uses to log in to the dashboard (must match the
+      # HERMES_DASHBOARD_BASIC_AUTH_* values set on hermes-agent above).
+      HERMES_DASHBOARD_USERNAME: ${HERMES_DASHBOARD_USERNAME:-admin}
+      HERMES_DASHBOARD_PASSWORD: ${HERMES_DASHBOARD_PASSWORD:-${HERMES_PASSWORD}}
+      # Used only by the post-deploy contract to authenticate through this UI's
+      # own session gate and verify the live Project Intelligence/Skills routes.
+      WORKSPACE_UI_PASSWORD: ${HERMES_PASSWORD:?required}
+      # Per-agent model routing: gateway-model sends bypass the BFF (see
+      # workspace-ui/server.mjs); direct exchanges persist under /data.
+      PROVIDER_GATEWAY_URL: http://provider-gateway:8787
+      PROVIDER_GATEWAY_API_KEY: ${PROVIDER_GATEWAY_API_KEY:?PROVIDER_GATEWAY_API_KEY is required}
+      # Project Intelligence is queried only by this authenticated BFF. The
+      # read credential and provider key are never serialized to the browser.
+      PROJECT_INTELLIGENCE_URL: http://project-intelligence:8793
+      PROJECT_INTELLIGENCE_READ_TOKEN: ${PROJECT_INTELLIGENCE_READ_TOKEN:?required}
+      PROJECT_INTELLIGENCE_TIMEOUT_MS: ${PROJECT_INTELLIGENCE_DASHBOARD_TIMEOUT_MS:-30000}
+      PROJECT_INTELLIGENCE_MAX_QUERY_BYTES: ${PROJECT_INTELLIGENCE_MAX_QUERY_BYTES:-8192}
+      PROJECT_INTELLIGENCE_MAX_EVIDENCE_BYTES: ${PROJECT_INTELLIGENCE_MAX_EVIDENCE_BYTES:-64000}
+      PROJECT_INTELLIGENCE_SYNTHESIS_ENABLED: ${PROJECT_INTELLIGENCE_SYNTHESIS_ENABLED:-true}
+      PROJECT_INTELLIGENCE_SYNTHESIS_MODEL: ${STEWARD_MODEL_SMALL:-${STEWARD_MODEL:?required}}
+      # Joined Work BFF credentials are server-only. This submit credential can
+      # submit/deny/cancel but cannot approve or steer.
+      LEDGER_URL: http://ledger:8794
+      LEDGER_READ_TOKEN: ${LEDGER_READ_TOKEN:?required}
+      STEWARD_CONTROL_URL: http://steward-control:8792
+      STEWARD_WORK_ACTION_TOKEN: ${STEWARD_CONTROL_API_TOKEN:?required}
+      WORK_PROJECTION_TIMEOUT_MS: ${WORK_PROJECTION_TIMEOUT_MS:-5000}
+      OPS_CHAT_DIR: /data/ops-chats
+    volumes:
+      - workspace_ui_data:/data
+    ports:
+      - "127.0.0.1:${STEWARD_UI_PORT:-8791}:8791"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8791/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - hermes
+
+  steward-control:
+    build:
+      context: ./steward-control
+    image: steward-control:latest
+    restart: unless-stopped
+    # The existing repository-sync and Hermes containers own this shared volume
+    # as root. Preflight needs to update Git metadata and create worktrees, but
+    # receives no host mounts or general Linux capabilities.
+    user: root
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      # Required only to hand a freshly cloned, path-validated task workspace
+      # to the unprivileged Hermes workspace UID/GID.
+      - CHOWN
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      hermes-workspace:
+        condition: service_healthy
+      project-intelligence:
+        condition: service_healthy
+      ledger:
+        condition: service_healthy
+    environment:
+      PORT: "8792"
+      STEWARD_CONTROL_DATA_DIR: /data
+      STEWARD_TASK_READ_GID: "10000"
+      STEWARD_CONTROL_MAX_CONCURRENT: ${STEWARD_CONTROL_MAX_CONCURRENT:-2}
+      HERMES_BFF_URL: http://hermes-workspace:3000
+      HERMES_PASSWORD: ${HERMES_PASSWORD:?required}
+      HERMES_API_URL: http://hermes-agent:8642
+      API_SERVER_KEY: ${API_SERVER_KEY:?required}
+      BUZZ_RELAY_URL: ${BUZZ_RELAY_URL:-}
+      BUZZ_STEWARD_BOT_PRIVATE_KEY: ${BUZZ_STEWARD_BOT_PRIVATE_KEY:-}
+      BUZZ_STEWARD_CHANNEL_ID: ${BUZZ_STEWARD_CHANNEL_ID:-}
+      BUZZ_STEWARD_NEEDS_YOU_CHANNEL_ID: ${BUZZ_STEWARD_NEEDS_YOU_CHANNEL_ID:-}
+      BUZZ_STEWARD_HANDLED_CHANNEL_ID: ${BUZZ_STEWARD_HANDLED_CHANNEL_ID:-}
+      BUZZ_STEWARD_OPERATIONS_CHANNEL_ID: ${BUZZ_STEWARD_OPERATIONS_CHANNEL_ID:-}
+      BUZZ_STEWARD_TECH_RADAR_CHANNEL_ID: ${BUZZ_STEWARD_TECH_RADAR_CHANNEL_ID:-}
+      BUZZ_STEWARD_ALLOWED_PUBKEYS: ${BUZZ_STEWARD_ALLOWED_PUBKEYS:-}
+      BUZZ_STEWARD_WORKFLOW_TOKEN: ${BUZZ_STEWARD_WORKFLOW_TOKEN:-}
+      STEWARD_CONTROL_API_TOKEN: ${STEWARD_CONTROL_API_TOKEN:?required}
+      STEWARD_CONTROL_READ_TOKEN: ${STEWARD_CONTROL_READ_TOKEN:-}
+      LEDGER_URL: http://ledger:8794
+      LEDGER_READ_TOKEN: ${LEDGER_READ_TOKEN:?required}
+      WORK_PROJECTION_TIMEOUT_MS: ${WORK_PROJECTION_TIMEOUT_MS:-5000}
+      # Separate approval authority. Unset means REST/MCP approve and steer are
+      # refused; Buzz approval by an allowlisted pubkey keeps working.
+      STEWARD_APPROVAL_API_TOKEN: ${STEWARD_APPROVAL_API_TOKEN:-}
+      AZURE_SUBSCRIPTION_ID: ${AZURE_SUBSCRIPTION_ID:-}
+      AZURE_TENANT_ID: ${AZURE_TENANT_ID:-}
+      STEWARD_REGISTRY_CLEANUP_ALLOWED_IDS: ${STEWARD_REGISTRY_CLEANUP_ALLOWED_IDS:-}
+      GCP_WIF_PROVIDER: ${GCP_WIF_PROVIDER:-}
+      GCP_CLEANUP_SERVICE_ACCOUNT_EMAIL: ${GCP_CLEANUP_SERVICE_ACCOUNT_EMAIL:-}
+      GCP_WIF_AZURE_TOKEN_RESOURCE: ${GCP_WIF_AZURE_TOKEN_RESOURCE:-}
+      GCP_WIF_AZURE_MANAGED_IDENTITY_CLIENT_ID: ${GCP_WIF_AZURE_MANAGED_IDENTITY_CLIENT_ID:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      PROJECT_REGISTRY_PATH: /workspace/projects/projects.json
+      PROJECT_ROOT: /workspace/projects/repos
+      STEWARD_WORKTREE_ROOT: /workspace/projects/task-worktrees
+      # Hermes' isolated tool sandbox writes as 10000:10000.
+      STEWARD_WORKSPACE_UID: "10000"
+      STEWARD_WORKSPACE_GID: "10000"
+      PROJECT_INTELLIGENCE_URL: http://project-intelligence:8793
+      PROJECT_INTELLIGENCE_ADMIN_TOKEN: ${PROJECT_INTELLIGENCE_ADMIN_TOKEN:?required}
+      PROJECT_INTELLIGENCE_MODE: ${PROJECT_INTELLIGENCE_MODE:-enforce}
+      POLICY_LANE_MODE: ${POLICY_LANE_MODE:-observe}
+      AUTONOMY_POLICY_SHA256: ${AUTONOMY_POLICY_SHA256:-}
+      AUTONOMY_POLICY_PATH: ${AUTONOMY_POLICY_PATH:-/workspace/config/autonomy-policy.json}
+      PROJECT_INTELLIGENCE_TIMEOUT_MS: ${PROJECT_INTELLIGENCE_TIMEOUT_MS:-180000}
+      PROJECT_INTELLIGENCE_MAX_CONTEXT_BYTES: ${PROJECT_INTELLIGENCE_MAX_CONTEXT_BYTES:-32000}
+    ports:
+      - "127.0.0.1:${STEWARD_API_PORT:-8792}:8792"
+    volumes:
+      - steward_control_data:/data
+      - project_bots_data:/workspace/projects
+      - ./config:/workspace/config:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8792/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    mem_limit: 256M
+    cpus: 0.35
+    pids_limit: 128
+    networks:
+      - hermes
+
+  telegram-bridge:
+    profiles: ["telegram"]
+    build:
+      context: ./telegram-bridge
+    image: steward-telegram-bridge:latest
+    restart: unless-stopped
+    depends_on:
+      steward-control:
+        condition: service_healthy
+    environment:
+      PORT: "8795"
+      BRIDGE_DATA_DIR: /data
+      # off | observe | dispatch (unknown values fall back to observe).
+      TELEGRAM_BRIDGE_MODE: ${TELEGRAM_BRIDGE_MODE:-observe}
+      BRIDGE_POLL_INTERVAL_MS: ${BRIDGE_POLL_INTERVAL_MS:-60000}
+      TELEGRAM_LONG_POLL_TIMEOUT_SECONDS: ${TELEGRAM_LONG_POLL_TIMEOUT_SECONDS:-25}
+      TELEGRAM_LONG_POLL_RETRY_MS: ${TELEGRAM_LONG_POLL_RETRY_MS:-1000}
+      TELEGRAM_RECEIPT_POLL_INTERVAL_MS: ${TELEGRAM_RECEIPT_POLL_INTERVAL_MS:-2000}
+      TELEGRAM_ACTION_ACK_TIMEOUT_MS: ${TELEGRAM_ACTION_ACK_TIMEOUT_MS:-120000}
+      DIGEST_MIN_INTERVAL_MS: ${DIGEST_MIN_INTERVAL_MS:-86400000}
+      TELEGRAM_DIGEST_ENABLED: ${TELEGRAM_DIGEST_ENABLED:-false}
+      STEWARD_CONTROL_URL: http://steward-control:8792
+      STEWARD_CONTROL_API_TOKEN: ${STEWARD_CONTROL_API_TOKEN:?required}
+      GATEKEEPER_DIGEST_PATH: /automation-data/gatekeeper-digest.jsonl
+      # Telegram is another keyboard for Buzz: the bridge posts /steward commands
+      # as signed replies from its OWN allowlisted key. It never holds an approval
+      # API token.
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      BUZZ_RELAY_URL: ${BUZZ_RELAY_URL:-}
+      TELEGRAM_BRIDGE_BUZZ_PRIVATE_KEY: ${TELEGRAM_BRIDGE_BUZZ_PRIVATE_KEY:-}
+      BUZZ_CHANNEL_ID: ${BUZZ_STEWARD_CHANNEL_ID:-}
+    volumes:
+      - telegram_bridge_data:/data
+      - project_bots_data:/automation-data:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8795/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    mem_limit: 256M
+    cpus: 0.35
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - hermes
+
+  caddy:
+    profiles: ["public"]
+    image: caddy:2-alpine
+    environment:
+      STEWARD_DOMAIN: ${STEWARD_DOMAIN:-localhost}
+    restart: unless-stopped
+    depends_on:
+      - workspace-ui
+      - hermes-workspace
+      - project-manager
+      - provider-gateway
+      - steward-control
+      - project-intelligence
+    ports:
+      - "127.0.0.1:${STEWARD_HTTP_PORT:-80}:80"
+      - "127.0.0.1:${STEWARD_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - hermes
+
+volumes:
+  hermes_agent_data:
+  hermes_workspace_home:
+  hermes_workspace_claude:
+  hermes_workspace_codex:
+  hermes_workspace_gemini:
+  hermes_workspace_files:
+  provider_home:
+  provider_repos:
+  project_bots_data:
+  workspace_ui_data:
+  steward_control_data:
+  project_intelligence_data:
+  ledger_data:
+  telegram_bridge_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  hermes:
+    driver: bridge

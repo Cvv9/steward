@@ -1,0 +1,11 @@
+{
+  "name": "steward-workspace-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Steward Workspace redesign UI — themed agent-workspace front-end (preview).",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  }
+}

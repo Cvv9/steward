@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-09-19T23:33:22.426Z",
+  "images": {
+    "agent": {
+      "repository": "docker.io/nousresearch/hermes-agent",
+      "channel": "latest",
+      "indexDigest": "sha256:b1ff4b7842d02d422709aa90e02b5ee8209c9d767361edde32165cb188c0cb61",
+      "platformDigests": {
+        "linux/amd64": "sha256:93fd296ba7fa0a3d7dc6e46618f58c60b5a97353bd813a60efad81b1de9d6b8e",
+        "linux/arm64": "sha256:acefa16765ae544f9143a0c8f7f1dbdcad8b0010f4c6a25aebf245ee73f56480"
+      },
+      "sourceRevision": "5322b4e6374c1e30578d795c7d836a35de38d6da",
+      "source": "https://github.com/NousResearch/hermes-agent",
+      "publishedAt": "2026-09-19T21:39:42.974399401Z",
+      "sourceOverride": {
+        "source": "https://github.com/NousResearch/hermes-agent",
+        "baseRevision": "5322b4e6374c1e30578d795c7d836a35de38d6da",
+        "baseArchiveDigest": "sha256:dfc5a4e35c9bd4c86f85d8e0bde29c59b0ce309f8fa5349b02796de18d39abce",
+        "revision": "8a92051f20e6b371c4ff1a46a5bcec7138cc4e8c",
+        "archiveDigest": "sha256:09909a44354018d3c24dc781b50cbc684bc56b31548520f9e2cb0c7ef19cc900"
+      }
+    },
+    "workspace": {
+      "repository": "ghcr.io/outsourc-e/hermes-workspace",
+      "channel": "latest",
+      "indexDigest": "sha256:1ec05339750da7caaf1cd0183c8c3b188856918b377407b4ac1dafca67e42d88",
+      "platformDigests": {
+        "linux/amd64": "sha256:4ee4acecc47ad67e1614636d52a16071860f7de1b4fb0c33d7e4b5664a1e2d4e",
+        "linux/arm64": "sha256:4890e07a5eaadfbb14f232ae797f45558d9f99326a5bb0ddc592463cea2fc269"
+      },
+      "sourceRevision": "c631425d8baa933f8c61d8447040f4ec8b5f571c",
+      "source": "https://github.com/outsourc-e/hermes-workspace",
+      "publishedAt": "2026-08-22T05:27:01.396156136Z"
+    }
+  }
+}

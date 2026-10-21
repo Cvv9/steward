@@ -1,0 +1,18 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadLightsailTopologyAndAlarms",
+      "Effect": "Allow",
+      "Action": [
+        "lightsail:GetAlarms",
+        "lightsail:GetDisks",
+        "lightsail:GetInstances",
+        "lightsail:GetInstancePortStates",
+        "lightsail:GetLoadBalancers",
+        "lightsail:GetStaticIps"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

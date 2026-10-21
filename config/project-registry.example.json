@@ -1,0 +1,24 @@
+{
+  "_comment": "Public sample repositories only. Copy and customize for your own projects.",
+  "schemaVersion": 1,
+  "projects": {
+    "hello-world": {
+      "repos": [
+        "octocat/Hello-World"
+      ],
+      "owner": "the operator",
+      "kanbanProjectId": null,
+      "riskTierDefault": "T2",
+      "lifecycleDisabled": false
+    },
+    "spoon-knife": {
+      "repos": [
+        "octocat/Spoon-Knife"
+      ],
+      "owner": "the operator",
+      "kanbanProjectId": null,
+      "riskTierDefault": "T2",
+      "lifecycleDisabled": false
+    }
+  }
+}

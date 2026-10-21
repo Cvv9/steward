@@ -1,0 +1,20 @@
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.mjs text eol=lf
+config/*.json text eol=lf
+Dockerfile text eol=lf
+profile text eol=lf
+bashrc text eol=lf
+docs/architecture/complete-tree-drift.workflow.json -text whitespace=cr-at-eol
+docs/architecture/complete-tree-drift.html -text whitespace=cr-at-eol
+docs/architecture/rendered-document-drift.workflow.json -text whitespace=cr-at-eol
+docs/architecture/rendered-document-drift.html -text whitespace=cr-at-eol
+
+docs/architecture/bookstack-refresh.sequence.json -text whitespace=cr-at-eol
+
+docs/architecture/bookstack-refresh.sequence.html -text whitespace=cr-at-eol
+
+docs/architecture/canonical-api-access.workflow.json -text whitespace=cr-at-eol
+
+docs/architecture/canonical-api-access.workflow.html -text whitespace=cr-at-eol

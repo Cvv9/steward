@@ -1,0 +1,17 @@
+{
+  "name": "steward-project-intelligence",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.9",
+    "mdast-util-from-markdown": "2.1.0"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "_comment": "Example ops-only policy; no code auto-merge. Set AUTONOMY_POLICY_SHA256 to the hash of your reviewed policy to enable its lane.",
+  "schemaVersion": 1,
+  "policyVersion": "example-v1",
+  "dailyAutoActionCap": 5,
+  "services": {
+    "hello-world": {
+      "tier1Actions": [],
+      "pathAllowlist": [],
+      "maxDiffLines": 0
+    },
+    "spoon-knife": {
+      "tier1Actions": [],
+      "pathAllowlist": [],
+      "maxDiffLines": 0
+    }
+  }
+}

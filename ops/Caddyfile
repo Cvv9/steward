@@ -1,0 +1,39 @@
+{
+	admin off
+}
+
+{$STEWARD_DOMAIN} {
+	handle /ready {
+		reverse_proxy provider-gateway:8787
+	}
+
+	handle /integrations/buzz/commands/* {
+		reverse_proxy steward-control:8792
+	}
+
+	handle /integrations/steward/* {
+		reverse_proxy steward-control:8792
+	}
+
+	handle /integrations/project-intelligence/* {
+		reverse_proxy project-intelligence:8793 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
+
+	# Authenticated Ledger REST/MCP. handle_path strips the public prefix while
+	# Ledger still enforces its read/admin bearer scopes.
+	handle_path /integrations/ledger/* {
+		reverse_proxy ledger:8794
+	}
+
+	# New redesigned UI serves everything and proxies /api/* itself
+	# (Hermes BFF for most routes, project-manager for repos/projects).
+	handle {
+		reverse_proxy workspace-ui:8791 {
+			lb_try_duration 30s
+			lb_try_interval 250ms
+		}
+	}
+}

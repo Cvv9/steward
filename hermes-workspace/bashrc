@@ -1,0 +1,7 @@
+# Steward workspace terminal prompt.
+# Keep this compact so terminal sessions have room for commands.
+case "$-" in
+  *i*)
+    export PS1='\w \$ '
+    ;;
+esac

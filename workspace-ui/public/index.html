@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en" data-theme="obsidian" data-density="comfortable" data-motion="on">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Steward Workspace</title>
+    <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+    <link rel="icon" sizes="32x32" href="assets/brand/favicon-32.png">
+    <link rel="icon" sizes="16x16" href="assets/brand/favicon-16.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/brand/apple-touch-icon.png">
+    <link rel="manifest" href="assets/brand/site.webmanifest">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="app/styles.css">
+    <link rel="stylesheet" href="app/styles-ext.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" integrity="sha384-LJcOxlx9IMbNXDqJ2axpfEQKkAYbFjJfhXexLfiRJhjDU81mzgkiQq8rkV0j6dVh" crossorigin="anonymous">
+    <!-- Apply saved theme/accent before first paint to avoid a flash. -->
+    <script>
+      (function () {
+        try {
+          var p = JSON.parse(localStorage.getItem("steward.workspace.prefs") || "{}") || {};
+          var el = document.documentElement;
+          if (p.theme) el.setAttribute("data-theme", p.theme);
+          if (p.density) el.setAttribute("data-density", p.density);
+          if (p.motion) el.setAttribute("data-motion", p.motion);
+          /* UI scale — Settings → Display "UI scale" (14px = 100%). */
+          var fs = Number(JSON.parse(localStorage.getItem("ui.fontSize") || "null"));
+          if (fs && fs !== 14 && fs >= 12 && fs <= 18) el.style.zoom = String(fs / 14);
+          /* CSS `zoom` scales lengths but NOT the layout viewport, so both axes
+             overflow by the zoom factor. Expose the real zoom-adjusted viewport
+             dimensions; the shell uses these instead of unscaled viewport units. */
+          window.__applyAppH = function () {
+            var z = parseFloat(el.style.zoom || "1") || 1;
+            el.style.setProperty("--app-h", (window.innerHeight / z) + "px");
+            el.style.setProperty("--app-w", (window.innerWidth / z) + "px");
+          };
+          window.__applyAppH();
+          window.addEventListener("resize", window.__applyAppH);
+          /* Chat column width — Settings → Chat "Chat content width". */
+          var cs = JSON.parse(localStorage.getItem("chat-settings") || "{}") || {};
+          if (cs.chatWidth) el.setAttribute("data-chat-width", cs.chatWidth);
+          var ACC = {
+            lime: { primary: "#c6f24a", strong: "#b6e639", fg: "#0a0f00" },
+            cyan: { primary: "#3ee7d1", strong: "#27d4be", fg: "#001310" },
+            electric: { primary: "#4d9bff", strong: "#3585f5", fg: "#00112a" },
+            amber: { primary: "#f5b13d", strong: "#eaa125", fg: "#1a1200" },
+            magenta: { primary: "#f25fd0", strong: "#e848c2", fg: "#16000f" },
+            violet: { primary: "#8b95ff", strong: "#757fff", fg: "#06060c" }
+          };
+          var a = ACC[p.accent];
+          if (a) {
+            el.style.setProperty("--primary", a.primary);
+            el.style.setProperty("--primary-strong", a.strong);
+            el.style.setProperty("--primary-fg", a.fg);
+            el.style.setProperty("--primary-soft", "color-mix(in oklab, " + a.primary + " 14%, transparent)");
+            el.style.setProperty("--primary-ring", "color-mix(in oklab, " + a.primary + " 42%, transparent)");
+          }
+        } catch (e) { /* no-op */ }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+    <script src="app/data.js"></script>
+    <script src="app/tweaks.js"></script>
+    <script src="app/hermes.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js" integrity="sha384-/nfmYPUzWMS6v2atn8hbljz7NE0EI1iGx34lJaNzyVjWGDzMv+ciUZUeJpKA3Glc" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js" integrity="sha384-AQLWHRKAgdTxkolJcLOELg4E9rE89CPE2xMy3tIRFn08NcGKPTsELdvKomqji+DL" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js" integrity="sha384-U4fBROT3kCM582gaYiNaOSQiJbXPzd9SfR1598Y7yeGSYVBzikXrNg0XyuU+mOnl" crossorigin="anonymous"></script>
+    <script type="text/babel" src="app/icons.jsx"></script>
+    <script type="text/babel" src="app/ui.jsx"></script>
+    <script type="text/babel" src="app/page-dashboard.jsx"></script>
+    <script type="text/babel" src="app/page-chat.jsx"></script>
+    <script type="text/babel" src="app/page-files.jsx"></script>
+    <script type="text/babel" src="app/page-tasks.jsx"></script>
+    <script type="text/babel" src="app/page-agents.jsx"></script>
+    <script type="text/babel" src="app/page-knowledge.jsx"></script>
+    <script type="text/babel" src="app/page-project-intelligence.jsx"></script>
+    <script type="text/babel" src="app/page-projects-ops.jsx"></script>
+    <script type="text/babel" src="app/page-operations.jsx"></script>
+    <script type="text/babel" src="app/page-gateway.jsx"></script>
+    <script type="text/babel" src="app/page-models.jsx"></script>
+    <script type="text/babel" src="app/page-config.jsx"></script>
+    <script type="text/babel" src="app/page-logs.jsx"></script>
+    <script type="text/babel" src="app/page-system.jsx"></script>
+    <script type="text/babel" src="app/page-webhooks.jsx"></script>
+    <script type="text/babel" src="app/page-keys.jsx"></script>
+    <script type="text/babel" src="app/page-messaging.jsx"></script>
+    <script type="text/babel" src="app/page-pairing.jsx"></script>
+    <script type="text/babel" src="app/page-playground.jsx"></script>
+    <script type="text/babel" src="app/page-settings.jsx"></script>
+    <script type="text/babel" src="app/page-advanced.jsx"></script>
+    <script type="text/babel" src="app/page-news.jsx"></script>
+    <script type="text/babel" src="app/app.jsx"></script>
+  </body>
+</html>

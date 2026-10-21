@@ -1,0 +1,79 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+# Synthetic configuration only; CI never needs repository or provider secrets.
+env:
+  STEWARD_MODEL: openai-compatible/ci-model
+  API_SERVER_KEY: ci-api-not-a-secret
+  HERMES_PASSWORD: ci-password-not-a-secret
+  PROVIDER_GATEWAY_API_KEY: ci-provider-not-a-secret
+  STEWARD_CONTROL_API_TOKEN: ci-control-not-a-secret
+  PROJECT_INTELLIGENCE_READ_TOKEN: ci-knowledge-read-not-a-secret
+  PROJECT_INTELLIGENCE_ADMIN_TOKEN: ci-knowledge-admin-not-a-secret
+  PROJECT_INTELLIGENCE_WEBHOOK_SECRET: ci-webhook-not-a-secret
+  LEDGER_READ_TOKEN: ci-ledger-not-a-secret
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [automation-runner, project-bots, project-intelligence, project-manager, provider-gateway, ledger, steward-control, telegram-bridge, workspace-ui]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        working-directory: ${{ matrix.service }}
+        run: |
+          if [ "$PWD" = "$GITHUB_WORKSPACE/project-bots" ]; then
+            npm install --no-save --ignore-scripts
+          elif [ -f package-lock.json ]; then
+            npm ci --ignore-scripts
+          fi
+      - name: Test service
+        working-directory: ${{ matrix.service }}
+        run: node --test
+  configuration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install pytest pyyaml
+      - run: python3 -m pytest -q hermes-agent
+      - run: node --test scripts/*.test.mjs tests/*.test.mjs
+      - run: bash -n scripts/setup.sh scripts/doctor.sh
+      - run: shellcheck scripts/setup.sh scripts/doctor.sh
+      - name: Validate Compose against example and dummy values
+        run: |
+          docker compose --env-file .env.example config -q
+          docker compose --env-file .env.example --profile public --profile telegram config -q
+      - name: Validate non-interactive setup without starting containers
+        env:
+          STEWARD_MODEL: dummy-model
+          OPENAI_COMPATIBLE_BASE_URL: http://host.docker.internal:9/v1
+          OPENAI_COMPATIBLE_API_KEY: dummy
+          GITHUB_TOKEN: dummy
+          STEWARD_REPOS: octocat/Hello-World
+        run: |
+          ./scripts/setup.sh --non-interactive --no-start
+          unset STEWARD_MODEL
+          docker compose config -q
+          docker compose --profile public --profile telegram config -q
+          docker compose --profile public --profile telegram config --format json | python3 -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          assert all(p.get("host_ip") == "127.0.0.1" for s in services.values() for p in s.get("ports", []))'
+          rm .env config/project-registry.json
