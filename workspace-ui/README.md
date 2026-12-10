@@ -19,10 +19,11 @@ project-manager service (it must have a `GITHUB_TOKEN`):
 $env:PORT="8790"; node project-manager/server.mjs   # in another terminal
 ```
 
-`workspace-ui/server.mjs` proxies `/api/session`, `/api/repos`, and `/api/projects*`
-to `PROJECT_MANAGER_URL` (default `http://127.0.0.1:8790`); all other `/api/*` and
-`/v1/*` go to the Hermes workspace BFF (`HERMES_BFF_URL`), and `/dash/*` is an
-auth-gated proxy to the Hermes Agent dashboard. If project-manager isn't reachable, the Projects
+`workspace-ui/server.mjs` proxies `/api/session`, `/api/repos`, `/api/news*`, and `/api/projects*`
+to `PROJECT_MANAGER_URL` (default `http://127.0.0.1:8790`). Dedicated handlers
+serve Work, Project Intelligence, Kanban compatibility and other routes; remaining
+`/api/*` and `/v1/*` requests go to the Hermes workspace BFF (`HERMES_BFF_URL`).
+`/dash/*` is an auth-gated proxy to the Hermes Agent dashboard. If project-manager isn't reachable, the Projects
 page shows a load error with a Refresh action.
 
 The Projects page can also show a read-only Incident Hub health summary. Configure
@@ -92,9 +93,10 @@ their checks or Project Intelligence's exact-commit deployment verification.
   **News** reads `/api/news` and `/api/news/topics`, which `server.mjs` proxies
   to project-manager, and **Project Intelligence** is served through the
   server-side `project-intelligence-client.mjs`.
-- **Preview (design data, client-side interactions):** Chat, Terminal, Jobs,
-  Conductor, Operations, Swarm, Memory, Skills, MCP, Profiles. These are
-  ready to wire to the Hermes gateway / dashboard APIs next.
+- **Live and fallback data:** Chat, Operations, and other Hermes-backed screens
+  use their APIs when available; individual screens can display preview data
+  when an upstream is unavailable. A preview badge identifies those fallbacks.
+  Availability and supported actions depend on the connected backend.
 
 ## File map
 

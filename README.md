@@ -37,6 +37,8 @@ export STEWARD_REPOS=your-org/your-repo
 
 ## Architecture
 
+See the [interactive workspace request-path diagram](docs/architecture/steward.architecture.html) and its [editable source](docs/architecture/steward.architecture.json). It describes configured Compose paths, not a verified live deployment.
+
 ```mermaid
 flowchart TD
     User[Operator] --> UI[workspace-ui]

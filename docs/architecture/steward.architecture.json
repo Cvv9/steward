@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Steward workspace request paths",
+    "output": "docs/architecture/steward.architecture.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/Cvv9/steward.git",
+      "revision": "72a261e83a6b8166b950db424ea0dd9ad898b642"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Workspace UI",
+      "sublabel": "Loopback port 8791",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 528,
+          "end_line": 552
+        }
+      ]
+    },
+    {
+      "id": "manager",
+      "type": "backend",
+      "label": "Project manager",
+      "sublabel": "Projects and news",
+      "sources": [
+        {
+          "path": "workspace-ui/server.mjs",
+          "line": 124,
+          "end_line": 126
+        }
+      ]
+    },
+    {
+      "id": "workspace",
+      "type": "backend",
+      "label": "Hermes Workspace",
+      "sublabel": "Workspace BFF",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 125,
+          "end_line": 133
+        }
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "Hermes Agent",
+      "sublabel": "Agent API and dashboard",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 128,
+          "end_line": 133
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "type": "backend",
+      "label": "Steward control",
+      "sublabel": "Tasks and decisions",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 580,
+          "end_line": 585
+        }
+      ]
+    },
+    {
+      "id": "ledger",
+      "type": "backend",
+      "label": "Ledger",
+      "sublabel": "Joined work view",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 580,
+          "end_line": 585
+        }
+      ]
+    },
+    {
+      "id": "intelligence",
+      "type": "backend",
+      "label": "Project intelligence",
+      "sublabel": "Repository knowledge",
+      "sources": [
+        {
+          "path": "docker-compose.yml",
+          "line": 573,
+          "end_line": 575
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "ui",
+      "to": "manager",
+      "label": "projects and news"
+    },
+    {
+      "from": "ui",
+      "to": "workspace",
+      "label": "workspace API"
+    },
+    {
+      "from": "workspace",
+      "to": "agent",
+      "label": "agent API"
+    },
+    {
+      "from": "ui",
+      "to": "control",
+      "label": "work actions"
+    },
+    {
+      "from": "ui",
+      "to": "ledger",
+      "label": "work view"
+    },
+    {
+      "from": "ui",
+      "to": "intelligence",
+      "label": "knowledge API"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Scope",
+      "items": [
+        "Configured Compose request paths; not a live deployment inventory.",
+        "Optional ingress, automation and provider paths are omitted."
+      ]
+    }
+  ]
+}
